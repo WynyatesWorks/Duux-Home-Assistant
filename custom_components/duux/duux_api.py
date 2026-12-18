@@ -9,6 +9,9 @@ from .const import API_BASE_URL, API_COMMANDS, API_LOGIN, API_SENSORS
 
 _LOGGER = logging.getLogger(__name__)
 
+# Separate connect/read timeouts; no automatic command retries.
+REQUEST_TIMEOUT = (5, 10)
+
 
 class DuuxAPI:
     """Class to communicate with Duux API."""
@@ -20,14 +23,23 @@ class DuuxAPI:
         self.token = None
         self.session = requests.Session()
 
+    @staticmethod
+    def _check_response(response):
+        """Reject HTTP failures and redirects, including those with no body."""
+        response.raise_for_status()
+        if not 200 <= response.status_code < 300:
+            raise HomeAssistantError("Unexpected Duux HTTP response")
+
     def login(self):
         """Login to Duux API."""
         try:
             response = self.session.post(
                 f"{API_BASE_URL}{API_LOGIN}",
                 json={"username": self.email, "password": self.password},
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
             )
-            response.raise_for_status()
+            self._check_response(response)
             data = response.json()
             self.token = data.get("token")
             if self.token:
@@ -38,15 +50,19 @@ class DuuxAPI:
             _LOGGER.error("No token received from Duux API")
             return False
 
-        except Exception as e:
-            _LOGGER.error(f"Login failed: {e}")
+        except Exception:
+            _LOGGER.error("Duux API login failed")
             return False
 
     def get_devices(self):
         """Get all Duux devices."""
         try:
-            response = self.session.get(f"{API_BASE_URL}{API_SENSORS}")
-            response.raise_for_status()
+            response = self.session.get(
+                f"{API_BASE_URL}{API_SENSORS}",
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
+            )
+            self._check_response(response)
             devices = response.json().get("data")
             if not isinstance(devices, list) or not all(
                 isinstance(device, dict) for device in devices
@@ -76,9 +92,14 @@ class DuuxAPI:
         """Send a command or raise so callers cannot report false success."""
         try:
             url = f"{API_BASE_URL}{API_COMMANDS}".replace("{deviceMac}", device_mac)
-            response = self.session.post(url, json={"command": command})
-            response.raise_for_status()
-            _LOGGER.info(f"Command sent: {command}")
+            response = self.session.post(
+                url,
+                json={"command": command},
+                timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
+            )
+            self._check_response(response)
+            _LOGGER.debug("Duux command accepted by HTTP endpoint")
             return True
         except Exception:
             raise HomeAssistantError("Duux command failed") from None

@@ -12,7 +12,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.duux import const
-from custom_components.duux.duux_api import DuuxAPI
+from custom_components.duux.duux_api import DuuxAPI, REQUEST_TIMEOUT
 
 
 def make_response(payload=None, status_code=200, raise_exc=None):
@@ -48,9 +48,10 @@ def test_login_success_sets_token_and_auth_header(api):
     api.session.headers.update.assert_called_once_with({"Authorization": token})
     posted_url = api.session.post.call_args.args[0]
     assert posted_url == f"{const.API_BASE_URL}{const.API_LOGIN}"
-    assert api.session.post.call_args.kwargs["json"] == {
-        "username": "user@example.com",
-        "password": api.password,
+    assert api.session.post.call_args.kwargs == {
+        "json": {"username": "user@example.com", "password": api.password},
+        "timeout": REQUEST_TIMEOUT,
+        "allow_redirects": False,
     }
 
 
@@ -80,7 +81,11 @@ def test_get_devices_returns_list(api, devices_fixture):
     devices = api.get_devices()
 
     assert devices == devices_fixture
-    api.session.get.assert_called_once_with(f"{const.API_BASE_URL}{const.API_SENSORS}")
+    api.session.get.assert_called_once_with(
+        f"{const.API_BASE_URL}{const.API_SENSORS}",
+        timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
+    )
 
 
 def test_get_devices_on_error_raises(api):
@@ -172,7 +177,8 @@ def test_send_command_posts_correct_url_and_payload(api):
         "{deviceMac}", "AA:BB:CC"
     )
     api.session.post.assert_called_once_with(
-        expected_url, json={"command": "tune set sp 24"}
+        expected_url, json={"command": "tune set sp 24"},
+        timeout=REQUEST_TIMEOUT, allow_redirects=False,
     )
 
 
@@ -258,3 +264,20 @@ def test_get_device_status_missing_online_defaults_offline(api):
         {"data": [{"deviceId": "fixture-device", "latestData": {"fullData": {"power": 1}}}]}
     )
     assert api.get_device_status("fixture-device")["online"] is False
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_redirects_fail_without_following(api, status):
+    response = make_response({"token": uuid4().hex}, status_code=status)
+    api.session.post.return_value = response
+    api.session.get.return_value = response
+    assert api.login() is False
+    assert api.token is None
+    with pytest.raises(HomeAssistantError):
+        api.get_devices()
+    with pytest.raises(HomeAssistantError):
+        api.send_command("fixture-device", "tune set power 00")
+    assert all(
+        call.kwargs["allow_redirects"] is False
+        for call in api.session.post.call_args_list + api.session.get.call_args_list
+    )
