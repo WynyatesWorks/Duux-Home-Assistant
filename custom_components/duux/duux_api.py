@@ -99,6 +99,18 @@ class DuuxAPI:
                 allow_redirects=False,
             )
             self._check_response(response)
+            # Some cloud responses include a JSON error despite HTTP success.
+            # A body is optional; only explicit rejections are interpreted here.
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict) and (
+                payload.get("errorMessage")
+                or payload.get("ok") is False
+                or payload.get("success") is False
+            ):
+                raise HomeAssistantError("Duux cloud rejected command")
             _LOGGER.debug("Duux command accepted by HTTP endpoint")
             return True
         except Exception:

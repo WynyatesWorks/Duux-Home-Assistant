@@ -281,3 +281,19 @@ def test_redirects_fail_without_following(api, status):
         call.kwargs["allow_redirects"] is False
         for call in api.session.post.call_args_list + api.session.get.call_args_list
     )
+
+
+@pytest.mark.parametrize("payload", [
+    {"errorMessage": "fixture rejection"}, {"ok": False}, {"success": False},
+])
+def test_command_rejects_explicit_cloud_error_even_with_http_200(api, payload):
+    api.session.post.return_value = make_response(payload)
+    with pytest.raises(HomeAssistantError, match="Duux command failed"):
+        api.send_command("fixture-device", "tune set power 00")
+
+
+def test_command_accepts_empty_success_response(api):
+    response = make_response(status_code=204)
+    response.json.side_effect = ValueError("No content")
+    api.session.post.return_value = response
+    assert api.send_command("fixture-device", "tune set power 00") is True
