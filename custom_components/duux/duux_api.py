@@ -3,6 +3,7 @@
 import logging
 
 import requests
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import API_BASE_URL, API_COMMANDS, API_LOGIN, API_SENSORS
 
@@ -81,16 +82,15 @@ class DuuxAPI:
         return {}
 
     def send_command(self, device_mac, command):
-        """Send command to device."""
+        """Send a command or raise so callers cannot report false success."""
         try:
             url = f"{API_BASE_URL}{API_COMMANDS}".replace("{deviceMac}", device_mac)
             response = self.session.post(url, json={"command": command})
             response.raise_for_status()
             _LOGGER.info(f"Command sent: {command}")
             return True
-        except Exception as e:
-            _LOGGER.error(f"Failed to send command: {e}")
-            return False
+        except Exception:
+            raise HomeAssistantError("Duux command failed") from None
 
     def set_power(self, device_mac, power_on):
         """Turn device on or off."""

@@ -6,8 +6,10 @@ method, JSON body) rather than performing one.
 """
 
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.duux import const
 from custom_components.duux.duux_api import DuuxAPI
@@ -27,7 +29,7 @@ def make_response(payload=None, status_code=200, raise_exc=None):
 
 @pytest.fixture
 def api():
-    instance = DuuxAPI(email="user@example.com", password="hunter2")
+    instance = DuuxAPI(email="user@example.com", password=uuid4().hex)
     instance.session = MagicMock()
     return instance
 
@@ -38,16 +40,17 @@ def api():
 
 
 def test_login_success_sets_token_and_auth_header(api):
-    api.session.post.return_value = make_response({"token": "mock-token"})
+    token = uuid4().hex
+    api.session.post.return_value = make_response({"token": token})
 
     assert api.login() is True
-    assert api.token == "mock-token"
-    api.session.headers.update.assert_called_once_with({"Authorization": "mock-token"})
+    assert api.token == token
+    api.session.headers.update.assert_called_once_with({"Authorization": token})
     posted_url = api.session.post.call_args.args[0]
     assert posted_url == f"{const.API_BASE_URL}{const.API_LOGIN}"
     assert api.session.post.call_args.kwargs["json"] == {
         "username": "user@example.com",
-        "password": "hunter2",
+        "password": api.password,
     }
 
 
@@ -171,12 +174,13 @@ def test_send_command_posts_correct_url_and_payload(api):
     )
 
 
-def test_send_command_http_error_returns_false(api):
+def test_send_command_http_error_raises(api):
     api.session.post.return_value = make_response(
         status_code=500, raise_exc=Exception("boom")
     )
 
-    assert api.send_command("AA:BB:CC", "tune set sp 24") is False
+    with pytest.raises(HomeAssistantError, match="Duux command failed"):
+        api.send_command("AA:BB:CC", "tune set sp 24")
 
 
 # ---------------------------------------------------------------------------

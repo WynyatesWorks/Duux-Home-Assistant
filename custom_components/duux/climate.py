@@ -180,33 +180,32 @@ class DuuxClimate(CoordinatorEntity, ClimateEntity):
         # Base implementation - override in subclasses
         return []
 
+    async def _async_execute_commands(self, *commands):
+        """Send commands, then refresh without assuming physical execution.
+
+        Refresh even after a failed command: the cloud may have received it,
+        or a preceding command in a multi-command operation may have succeeded.
+        """
+        try:
+            for method, *args in commands:
+                await self.hass.async_add_executor_job(
+                    method, self._device_mac, *args
+                )
+        finally:
+            await self.coordinator.async_request_refresh()
+
     async def async_set_temperature(self, **kwargs):
         """Set new target temperature."""
-        if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
-            return
-
-        if temperature is not None:
-            await self.hass.async_add_executor_job(
-                self._api.set_temperature, self._device_mac, temperature
+        if (temperature := kwargs.get(ATTR_TEMPERATURE)) is not None:
+            await self._async_execute_commands(
+                (self._api.set_temperature, temperature)
             )
-            newData = self.coordinator.data
-            newData["sp"] = temperature
-            self.coordinator.async_set_updated_data(newData)
 
     async def async_set_hvac_mode(self, hvac_mode):
         """Set new HVAC mode."""
-
-        if hvac_mode == HVACMode.HEAT:
-            await self.hass.async_add_executor_job(
-                self._api.set_power, self._device_mac, True
-            )
-        else:
-            await self.hass.async_add_executor_job(
-                self._api.set_power, self._device_mac, False
-            )
-        newData = self.coordinator.data
-        newData["power"] = 1 if hvac_mode == HVACMode.HEAT else 0
-        self.coordinator.async_set_updated_data(newData)
+        await self._async_execute_commands(
+            (self._api.set_power, hvac_mode == HVACMode.HEAT)
+        )
 
     async def async_set_preset_mode(self, preset_mode):
         """Set preset mode."""
@@ -309,27 +308,14 @@ class DuuxNorthClimate(DuuxClimate):
     async def async_set_hvac_mode(self, hvac_mode):
         """Turn off, or turn on + set mode together (mirrors the app's flow)."""
         if hvac_mode == HVACMode.OFF:
-            await self.hass.async_add_executor_job(
-                self._api.set_power, self._device_mac, False
-            )
-            newData = self.coordinator.data
-            newData["power"] = 0
-            self.coordinator.async_set_updated_data(newData)
+            await self._async_execute_commands((self._api.set_power, False))
             return
 
-        await self.hass.async_add_executor_job(
-            self._api.set_power, self._device_mac, True
-        )
+        commands = [(self._api.set_power, True)]
         mode_value = self._HVAC_TO_MODE.get(hvac_mode)
         if mode_value is not None:
-            await self.hass.async_add_executor_job(
-                self._api.set_north_mode, self._device_mac, mode_value
-            )
-        newData = self.coordinator.data
-        newData["power"] = 1
-        if mode_value is not None:
-            newData["mode"] = mode_value
-        self.coordinator.async_set_updated_data(newData)
+            commands.append((self._api.set_north_mode, mode_value))
+        await self._async_execute_commands(*commands)
 
     @property
     def fan_mode(self):
@@ -340,12 +326,7 @@ class DuuxNorthClimate(DuuxClimate):
     async def async_set_fan_mode(self, fan_mode):
         """Set fan speed."""
         raw = self._FAN_MODE_TO_RAW.get(fan_mode, 1)
-        await self.hass.async_add_executor_job(
-            self._api.set_north_fan_speed, self._device_mac, raw
-        )
-        newData = self.coordinator.data
-        newData["fan"] = raw
-        self.coordinator.async_set_updated_data(newData)
+        await self._async_execute_commands((self._api.set_north_fan_speed, raw))
 
     @property
     def swing_mode(self):
@@ -355,12 +336,7 @@ class DuuxNorthClimate(DuuxClimate):
     async def async_set_swing_mode(self, swing_mode):
         """Turn louver swing on/off."""
         value = 1 if swing_mode == self.SWING_ON else 0
-        await self.hass.async_add_executor_job(
-            self._api.set_tilt, self._device_mac, value
-        )
-        newData = self.coordinator.data
-        newData["tilt"] = value
-        self.coordinator.async_set_updated_data(newData)
+        await self._async_execute_commands((self._api.set_tilt, value))
 
 
 class DuuxClimateAutoDiscovery(DuuxClimate):
@@ -475,12 +451,9 @@ class DuuxClimateAutoDiscovery(DuuxClimate):
             )
             return
 
-        await self.hass.async_add_executor_job(
-            self._api.send_command, self._device_mac, f"tune set {preset['command']}"
+        await self._async_execute_commands(
+            (self._api.send_command, f"tune set {preset['command']}")
         )
-        newData = self.coordinator.data
-        newData["mode"] = preset["value"]
-        self.coordinator.async_set_updated_data(newData)
 
     @staticmethod
     def _deep_find(obj: Any, key: str) -> Iterator[Any]:
@@ -561,12 +534,7 @@ class DuuxEdgeTwoClimate(DuuxClimate):
 
         mode = mode_map.get(preset_mode, 1)
 
-        await self.hass.async_add_executor_job(
-            self._api.set_mode, self._device_mac, mode
-        )
-        newData = self.coordinator.data
-        newData["heatin"] = int(mode)
-        self.coordinator.async_set_updated_data(newData)
+        await self._async_execute_commands((self._api.set_mode, mode))
 
 
 class DuuxEdgeClimate(DuuxClimate):
@@ -606,9 +574,4 @@ class DuuxEdgeClimate(DuuxClimate):
 
         mode = mode_map.get(preset_mode, 1)
 
-        await self.hass.async_add_executor_job(
-            self._api.set_mode, self._device_mac, mode
-        )
-        newData = self.coordinator.data
-        newData["heatin"] = int(mode)
-        self.coordinator.async_set_updated_data(newData)
+        await self._async_execute_commands((self._api.set_mode, mode))

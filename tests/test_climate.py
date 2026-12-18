@@ -1,5 +1,8 @@
 """Unit tests for custom_components.duux.climate."""
 
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+
 from custom_components.duux import const
 from custom_components.duux.climate import (
     DuuxClimateAutoDiscovery,
@@ -55,6 +58,9 @@ async def test_edge_two_climate_set_temperature(
     await entity.async_set_temperature(temperature=25)
 
     mock_api.set_temperature.assert_called_once_with(device["deviceId"], 25)
+    assert entity.target_temperature == 21
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "sp": 25})
     assert entity.target_temperature == 25
 
 
@@ -68,6 +74,9 @@ async def test_edge_two_climate_set_hvac_mode_off_calls_set_power_false(
     await entity.async_set_hvac_mode(HVACMode.OFF)
 
     mock_api.set_power.assert_called_once_with(device["deviceId"], False)
+    assert entity.hvac_mode == HVACMode.HEAT
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "power": 0})
     assert entity.hvac_mode == HVACMode.OFF
 
 
@@ -81,6 +90,9 @@ async def test_edge_two_climate_set_preset_mode_boost(
     await entity.async_set_preset_mode(PRESET_BOOST)
 
     mock_api.set_mode.assert_called_once_with(device["deviceId"], "3")
+    assert entity.preset_mode == entity.PRESET_HIGH
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "heatin": 3})
     assert entity.preset_mode == PRESET_BOOST
 
 
@@ -130,6 +142,9 @@ async def test_threesixty_climate_set_preset_mode_sends_discovered_command(
     mock_api.send_command.assert_called_once_with(
         device["deviceId"], "tune set heating 0"
     )
+    assert entity.preset_mode == "eco"
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "mode": "0"})
     assert entity.preset_mode == "boost"
 
 
@@ -321,6 +336,9 @@ async def test_north_climate_set_hvac_mode_off_calls_set_power_false(
     await entity.async_set_hvac_mode(HVACMode.OFF)
 
     mock_api.set_power.assert_called_once_with(device["deviceId"], False)
+    assert entity.hvac_mode == HVACMode.COOL
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "power": 0})
     assert entity.hvac_mode == HVACMode.OFF
 
 
@@ -335,6 +353,9 @@ async def test_north_climate_set_hvac_mode_turns_on_and_sets_mode(
 
     mock_api.set_power.assert_called_once_with(device["deviceId"], True)
     mock_api.set_north_mode.assert_called_once_with(device["deviceId"], 3)
+    assert entity.hvac_mode == HVACMode.OFF
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "mode": 3, "power": 1})
     assert entity.hvac_mode == HVACMode.DRY
 
 
@@ -348,6 +369,9 @@ async def test_north_climate_set_fan_mode(
     await entity.async_set_fan_mode("high")
 
     mock_api.set_north_fan_speed.assert_called_once_with(device["deviceId"], 3)
+    assert entity.fan_mode == "medium"
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "fan": 3})
     assert entity.fan_mode == "high"
 
 
@@ -363,6 +387,9 @@ async def test_north_climate_set_swing_mode_on_reuses_set_tilt(
     # Reuses the existing set_tilt() (added for the Ultimate Fan), not a
     # North-specific method.
     mock_api.set_tilt.assert_called_once_with(device["deviceId"], 1)
+    assert entity.swing_mode == SWING_OFF
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "tilt": 1})
     assert entity.swing_mode == SWING_ON
 
 
@@ -376,4 +403,31 @@ async def test_north_climate_set_temperature(
     await entity.async_set_temperature(temperature=27)
 
     mock_api.set_temperature.assert_called_once_with(device["deviceId"], 27)
+    assert entity.target_temperature == 22
+    coordinator.async_request_refresh.assert_awaited_once()
+    coordinator.async_set_updated_data({**coordinator.data, "sp": 27})
     assert entity.target_temperature == 27
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "api_method"),
+    [
+        ("async_set_hvac_mode", (HVACMode.OFF,), {}, "set_power"),
+        ("async_set_temperature", (), {"temperature": 25}, "set_temperature"),
+        ("async_set_preset_mode", (PRESET_BOOST,), {}, "set_mode"),
+    ],
+)
+async def test_edge_command_failure_preserves_last_polled_state(
+    device_by_stid, make_coordinator, mock_api, make_hass,
+    method, args, kwargs, api_method,
+):
+    device = device_by_stid(50)
+    coordinator = make_coordinator(device["latestData"]["fullData"])
+    previous = dict(coordinator.data)
+    entity = attach_hass(DuuxEdgeTwoClimate(coordinator, mock_api, device), make_hass())
+    getattr(mock_api, api_method).side_effect = HomeAssistantError("Duux command failed")
+
+    with pytest.raises(HomeAssistantError, match="Duux command failed"):
+        await getattr(entity, method)(*args, **kwargs)
+
+    assert coordinator.data == previous
+    coordinator.async_request_refresh.assert_awaited_once()
