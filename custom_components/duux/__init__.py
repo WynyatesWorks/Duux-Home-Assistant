@@ -47,7 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.error("Failed to authenticate with Duux API")
         return False
 
-    # Get devices
+    # Let Home Assistant retry discovery after a cloud failure.
     try:
         devices = await hass.async_add_executor_job(api.get_devices)
     except HomeAssistantError as err:
@@ -212,6 +212,8 @@ class DuuxDataUpdateCoordinator(DataUpdateCoordinator):
             data = await self.hass.async_add_executor_job(
                 self.api.get_device_status, self.device_id
             )
+            # An empty update would count as a successful poll. Raise so
+            # coordinator entities become unavailable until polling recovers.
             if not isinstance(data, dict) or not data:
                 raise UpdateFailed("Duux device state missing")
             return data

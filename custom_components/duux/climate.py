@@ -181,10 +181,15 @@ class DuuxClimate(CoordinatorEntity, ClimateEntity):
         return []
 
     async def _async_execute_commands(self, *commands):
-        """Send commands, then refresh without assuming physical execution.
+        """Refresh once after sending a sequence of climate commands.
 
-        Refresh even after a failed command: the cloud may have received it,
-        or a preceding command in a multi-command operation may have succeeded.
+        Writing requested values straight into coordinator.data could show
+        a heater as off while Duux still reported it on. Cloud acceptance
+        alone does not confirm execution, so keep the last reported values
+        until a poll supplies new ones.
+
+        Refresh even on failure. A timeout can follow successful delivery,
+        and a North unit may power on before its mode command fails.
         """
         try:
             for method, *args in commands:
@@ -219,7 +224,11 @@ class DuuxClimate(CoordinatorEntity, ClimateEntity):
 
     @property
     def available(self):
-        """Return if entity is available."""
+        """Require a successful poll, confirmed connectivity and a power reading.
+
+        A device can be online without reporting power. In that case the
+        HVAC mode fallback would otherwise display OFF for an unknown state.
+        """
         data = self.coordinator.data or {}
         return (
             self.coordinator.last_update_success

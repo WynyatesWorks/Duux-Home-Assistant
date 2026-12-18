@@ -9,7 +9,9 @@ from .const import API_BASE_URL, API_COMMANDS, API_LOGIN, API_SENSORS
 
 _LOGGER = logging.getLogger(__name__)
 
-# Separate connect/read timeouts; no automatic command retries.
+# Connect and read timeouts (seconds) keep a stalled request from tying up
+# a Home Assistant worker. A timed-out command may already have reached Duux,
+# so we leave retries to the caller.
 REQUEST_TIMEOUT = (5, 10)
 
 
@@ -25,7 +27,11 @@ class DuuxAPI:
 
     @staticmethod
     def _check_response(response):
-        """Reject HTTP failures and redirects, including those with no body."""
+        """Require a direct 2xx response from the configured endpoint.
+
+        Requests can replay a login or command body on a 307/308 redirect.
+        Each call disables redirects, and raise_for_status() alone accepts 3xx.
+        """
         response.raise_for_status()
         if not 200 <= response.status_code < 300:
             raise HomeAssistantError("Unexpected Duux HTTP response")
@@ -55,7 +61,11 @@ class DuuxAPI:
             return False
 
     def get_devices(self):
-        """Get all Duux devices."""
+        """Return the account's devices, reserving an empty list for an empty account.
+
+        Returning [] on a failed request made a temporary outage look like
+        successful discovery with no devices, preventing a setup retry.
+        """
         try:
             response = self.session.get(
                 f"{API_BASE_URL}{API_SENSORS}",
@@ -74,7 +84,12 @@ class DuuxAPI:
             raise HomeAssistantError("Unable to retrieve Duux devices") from None
 
     def get_device_status(self, device_id):
-        """Get status of a specific device."""
+        """Merge the current device envelope with its latest readings.
+
+        TCP devices can have null fullData and still report connectivity.
+        Keep those fields even without readings, but require an explicit
+        online flag so a partial response cannot make controls look available.
+        """
         devices = self.get_devices()
         for device in devices:
             if device.get("deviceId") == device_id:
@@ -89,7 +104,12 @@ class DuuxAPI:
         raise HomeAssistantError("Duux device not found in cloud response")
 
     def send_command(self, device_mac, command):
-        """Send a command or raise so callers cannot report false success."""
+        """Return True on acceptance or raise before callers update local state.
+
+        Entity setters used to ignore a False return and publish the requested
+        state even on failure. Raising stops those updates and lets Home
+        Assistant report the failed action.
+        """
         try:
             url = f"{API_BASE_URL}{API_COMMANDS}".replace("{deviceMac}", device_mac)
             response = self.session.post(
@@ -114,6 +134,7 @@ class DuuxAPI:
             _LOGGER.debug("Duux command accepted by HTTP endpoint")
             return True
         except Exception:
+            # Request exceptions can include the device ID in the command URL.
             raise HomeAssistantError("Duux command failed") from None
 
     def set_power(self, device_mac, power_on):

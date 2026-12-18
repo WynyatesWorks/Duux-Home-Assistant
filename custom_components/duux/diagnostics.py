@@ -8,8 +8,9 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import DOMAIN
 
-# Only include known, non-identifying data. Unknown cloud fields are omitted,
-# rather than relying on a denylist that can become incomplete over time.
+# Users may share diagnostics in public issues. Redacting a few known keys
+# left names and newly added cloud fields in the export. Keep only the model,
+# connection details and numeric readings needed to troubleshoot a device.
 _STATE_FIELDS = {
     "power", "sp", "temp", "heatin", "mode", "hum", "lock", "sleep", "dry",
     "laundr", "fan", "timer", "speed", "night", "ion", "ppm", "tvoc",

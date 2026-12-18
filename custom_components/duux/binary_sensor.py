@@ -111,7 +111,13 @@ class DuuxErrorSensor(DuuxBinarySensor):
 
 
 class DuuxConnectivitySensor(DuuxBinarySensor):
-    """Binary sensor that reflects whether the device is online."""
+    """Report connectivity from the latest device envelope.
+
+    Duux puts connection details on the outer device record, outside
+    latestData.fullData. get_device_status() copies them into coordinator.data
+    on each poll. Reading self._device here would freeze the flag and its
+    attributes at their setup values, even after a disconnect.
+    """
 
     def __init__(self, coordinator, api, device):
         super().__init__(
@@ -131,5 +137,5 @@ class DuuxConnectivitySensor(DuuxBinarySensor):
 
     @property
     def is_on(self) -> bool:
-        """Return connectivity from the latest poll, not the setup snapshot."""
+        """Only an explicit online flag counts as connected."""
         return (self.coordinator.data or {}).get("online") is True

@@ -48,7 +48,7 @@ def test_error_binary_sensor_off_when_err_is_null(make_coordinator, mock_api):
 
 
 # ---------------------------------------------------------------------------
-# DuuxConnectivitySensor -- follows latest coordinator data
+# DuuxConnectivitySensor -- the coordinator carries the latest envelope fields
 # ---------------------------------------------------------------------------
 
 
@@ -72,6 +72,7 @@ def test_connectivity_sensor_reflects_device_online_flag(make_coordinator, mock_
         "last_seen": "2026-01-01T00:00:00Z",
         "connection_type": "mqtt",
     }
+    # Leave the setup record online. Only the next poll sees the disconnect.
     coordinator.async_set_updated_data({"online": False})
     assert entity.is_on is False
 

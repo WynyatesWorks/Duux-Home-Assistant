@@ -74,6 +74,7 @@ async def test_edge_two_climate_set_hvac_mode_off_calls_set_power_false(
     await entity.async_set_hvac_mode(HVACMode.OFF)
 
     mock_api.set_power.assert_called_once_with(device["deviceId"], False)
+    # The mock acknowledges the command before the next poll reports power off.
     assert entity.hvac_mode == HVACMode.HEAT
     coordinator.async_request_refresh.assert_awaited_once()
     coordinator.async_set_updated_data({**coordinator.data, "power": 0})
