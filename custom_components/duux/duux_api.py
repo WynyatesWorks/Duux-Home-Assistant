@@ -48,38 +48,29 @@ class DuuxAPI:
             response = self.session.get(f"{API_BASE_URL}{API_SENSORS}")
             response.raise_for_status()
             devices = response.json().get("data")
+            if not isinstance(devices, list) or not all(
+                isinstance(device, dict) for device in devices
+            ):
+                raise ValueError("Invalid device list")
             _LOGGER.debug(f"Found {len(devices)} Duux device(s)")
             return devices
-        except Exception as e:
-            # todo: refresh the login session and try again.
-            _LOGGER.error(f"Failed to get devices: {e}")
-            return []
+        except Exception:
+            raise HomeAssistantError("Unable to retrieve Duux devices") from None
 
     def get_device_status(self, device_id):
         """Get status of a specific device."""
         devices = self.get_devices()
         for device in devices:
             if device.get("deviceId") == device_id:
-                connection_type = device.get("connectionType")
-                latest_data = device.get("latestData")
-                if latest_data is None:
-                    return {
-                        "online": device.get("online", True),
-                        "connectionType": connection_type,
-                    }
-
-                data = latest_data.get("fullData")
-                if data is None:
-                    return {
-                        "online": device.get("online", True),
-                        "connectionType": connection_type,
-                    }
-
+                latest_data = device.get("latestData") or {}
+                data = latest_data.get("fullData") or {}
                 data_copy = data.copy()
-                data_copy["online"] = device.get("online", True)
-                data_copy["connectionType"] = connection_type
+                data_copy["online"] = device.get("online") is True
+                data_copy["connectionType"] = device.get("connectionType")
+                if "connectionUpdateDate" in device:
+                    data_copy["connectionUpdateDate"] = device["connectionUpdateDate"]
                 return data_copy
-        return {}
+        raise HomeAssistantError("Duux device not found in cloud response")
 
     def send_command(self, device_mac, command):
         """Send a command or raise so callers cannot report false success."""

@@ -135,7 +135,7 @@ class DuuxSwingSelect(CoordinatorEntity, SelectEntity):
         """Return True if entity is available."""
         return self.coordinator.last_update_success and (
                 self.coordinator.data or {}
-        ).get("online", True)
+        ).get("online") is True
 
     @property
     def device_info(self):
@@ -271,7 +271,7 @@ class DuuxSelector(CoordinatorEntity, SelectEntity):
         """Return True if entity is available."""
         return self.coordinator.last_update_success and (
             self.coordinator.data or {}
-        ).get("online", True)
+        ).get("online") is True
 
     @property
     def device_info(self):

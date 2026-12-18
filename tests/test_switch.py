@@ -95,6 +95,7 @@ def test_ionizer_available_in_auto_mode_speed_zero(
     device = device_by_stid(61)
     data = dict(device["latestData"]["fullData"])
     data["speed"] = 0
+    data["online"] = True
     coordinator = make_coordinator(data)
     entity = DuuxIonizerSwitch(coordinator, mock_api, device)
 

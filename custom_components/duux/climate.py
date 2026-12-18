@@ -220,9 +220,12 @@ class DuuxClimate(CoordinatorEntity, ClimateEntity):
     @property
     def available(self):
         """Return if entity is available."""
-        return self.coordinator.last_update_success and (
-                self.coordinator.data or {}
-        ).get("online", True)
+        data = self.coordinator.data or {}
+        return (
+            self.coordinator.last_update_success
+            and data.get("online") is True
+            and data.get("power") in (0, 1)
+        )
 
     async def async_added_to_hass(self):
         """When entity is added to hass."""

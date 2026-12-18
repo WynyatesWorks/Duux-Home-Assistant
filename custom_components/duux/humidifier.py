@@ -169,7 +169,7 @@ class DuuxBase(CoordinatorEntity, HumidifierEntity):
         """Return if entity is available."""
         return self.coordinator.last_update_success and (
             self.coordinator.data or {}
-        ).get("online", True)
+        ).get("online") is True
 
     async def async_added_to_hass(self):
         """When entity is added to hass."""

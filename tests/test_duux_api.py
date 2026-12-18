@@ -83,10 +83,11 @@ def test_get_devices_returns_list(api, devices_fixture):
     api.session.get.assert_called_once_with(f"{const.API_BASE_URL}{const.API_SENSORS}")
 
 
-def test_get_devices_on_error_returns_empty_list(api):
+def test_get_devices_on_error_raises(api):
     api.session.get.side_effect = Exception("network error")
 
-    assert api.get_devices() == []
+    with pytest.raises(HomeAssistantError, match='Unable to retrieve'):
+        api.get_devices()
 
 
 def test_get_device_status_merges_online_and_connection_type(api):
@@ -132,10 +133,11 @@ def test_get_device_status_latest_data_missing_entirely(api):
     assert status == {"online": True, "connectionType": "mqtt"}
 
 
-def test_get_device_status_unknown_device_returns_empty_dict(api):
+def test_get_device_status_unknown_device_raises(api):
     api.session.get.return_value = make_response({"data": []})
 
-    assert api.get_device_status("doesnt-exist") == {}
+    with pytest.raises(HomeAssistantError, match="not found"):
+        api.get_device_status("doesnt-exist")
 
 
 def test_get_device_status_does_not_mutate_source_data(api):
@@ -242,3 +244,17 @@ def test_convenience_setters_build_expected_command(
 
     assert result is True
     assert api.session.post.call_args.kwargs["json"] == {"command": expected_command}
+
+
+@pytest.mark.parametrize("data", [None, {}, "invalid", [None]])
+def test_get_devices_rejects_invalid_payloads(api, data):
+    api.session.get.return_value = make_response({"data": data})
+    with pytest.raises(HomeAssistantError, match="Unable to retrieve"):
+        api.get_devices()
+
+
+def test_get_device_status_missing_online_defaults_offline(api):
+    api.session.get.return_value = make_response(
+        {"data": [{"deviceId": "fixture-device", "latestData": {"fullData": {"power": 1}}}]}
+    )
+    assert api.get_device_status("fixture-device")["online"] is False

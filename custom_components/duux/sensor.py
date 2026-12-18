@@ -113,7 +113,7 @@ class DuuxSensor(CoordinatorEntity, SensorEntity):
         """Return if entity is available."""
         return self.coordinator.last_update_success and (
             self.coordinator.data or {}
-        ).get("online", True)
+        ).get("online") is True
 
     @callback
     def _handle_coordinator_update(self) -> None:

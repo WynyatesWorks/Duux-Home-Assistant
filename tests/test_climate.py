@@ -431,3 +431,11 @@ async def test_edge_command_failure_preserves_last_polled_state(
 
     assert coordinator.data == previous
     coordinator.async_request_refresh.assert_awaited_once()
+
+
+@pytest.mark.parametrize("data", [{}, {"online": True}, {"power": 1}])
+def test_climate_unavailable_without_confirmed_state(
+    device_by_stid, make_coordinator, mock_api, data,
+):
+    entity = DuuxEdgeTwoClimate(make_coordinator(data), mock_api, device_by_stid(50))
+    assert not entity.available

@@ -48,7 +48,7 @@ def test_error_binary_sensor_off_when_err_is_null(make_coordinator, mock_api):
 
 
 # ---------------------------------------------------------------------------
-# DuuxConnectivitySensor -- reads from the device envelope, not coordinator.data
+# DuuxConnectivitySensor -- follows latest coordinator data
 # ---------------------------------------------------------------------------
 
 
@@ -61,7 +61,10 @@ def test_connectivity_sensor_reflects_device_online_flag(make_coordinator, mock_
         "connectionType": "mqtt",
         "connectionUpdateDate": "2026-01-01T00:00:00Z",
     }
-    coordinator = make_coordinator({})
+    coordinator = make_coordinator({
+        "online": True, "connectionType": "mqtt",
+        "connectionUpdateDate": "2026-01-01T00:00:00Z",
+    })
     entity = DuuxConnectivitySensor(coordinator, mock_api, device)
 
     assert entity.is_on is True
@@ -69,6 +72,8 @@ def test_connectivity_sensor_reflects_device_online_flag(make_coordinator, mock_
         "last_seen": "2026-01-01T00:00:00Z",
         "connection_type": "mqtt",
     }
+    coordinator.async_set_updated_data({"online": False})
+    assert entity.is_on is False
 
 
 def test_connectivity_sensor_off_when_device_offline(make_coordinator, mock_api):

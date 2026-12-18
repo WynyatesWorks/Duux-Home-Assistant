@@ -19,6 +19,7 @@ from custom_components.duux import (
     const,
 )
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
 
 class FakeConfigEntry:
@@ -318,3 +319,25 @@ async def test_async_remove_config_entry_device_no_matching_entities_is_a_noop(
 
     assert result is True
     mock_registry.async_remove.assert_not_called()
+
+
+async def test_setup_retries_when_device_discovery_fails(fake_hass):
+    entry = FakeConfigEntry(data={"email": "test@example.invalid", "password": "fixture"})
+    with (
+        patch("custom_components.duux.DuuxAPI.login", return_value=True),
+        patch("custom_components.duux.DuuxAPI.get_devices",
+              side_effect=HomeAssistantError("Unable to retrieve Duux devices")),
+        pytest.raises(ConfigEntryNotReady),
+    ):
+        await async_setup_entry(fake_hass, entry)
+
+
+async def test_coordinator_rejects_empty_status(fake_hass):
+    api = MagicMock()
+    api.get_device_status.return_value = {}
+    coordinator = DuuxDataUpdateCoordinator(
+        fake_hass, api=api, device_id="fixture-device",
+        device_name="Test Heater", config_entry=MagicMock(),
+    )
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
